@@ -1,0 +1,39 @@
+name: Publicar Classic Edition v0.2.0
+on:
+  push:
+    branches:
+      - classic-edition-v0.2.0
+    paths:
+      - '.github/workflows/publish-classic-v020.yml'
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: release-classic-v020
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Descargar compilación verificada
+        shell: bash
+        run: |
+          gh run download 46313948140 --name J.D-DEV-Windows-Setup-Classic-x64 --dir release-assets
+          cd release-assets
+          sha256sum --check SHA256SUMS.txt
+          test -s J.D-DEV-Windows-Setup-Classic.exe
+      - name: Publicar EXE y suma SHA256
+        shell: bash
+        run: |
+          if gh release view v0.2.0 --json tagName >/dev/null 2>&1; then
+            echo "La versión ya existe; no se sobrescribirá."
+            exit 1
+          fi
+          gh release create v0.2.0 release-assets/J.D-DEV-Windows-Setup-Classic.exe release-assets/SHA256SUMS.txt \
+            --target 204fb39d6c170493388292a25a0d07daa2f411f1 \
+            --title "J.D DEV Windows Setup v0.2.0 — Classic Edition" \
+            --prerelease \
+            --notes "Versión preliminar portable Windows 10/11 x64. Interfaz cyberpunk, inicio automático cancelable de 5 segundos y reinicio automático cancelable de 10 segundos al finalizar sin fallos registrados. No requiere Python. Guarda tu trabajo antes de abrir. Se conserva UAC y los parámetros de arranque en la configuración completa. El ejecutable no está firmado. Compilación y pruebas automatizadas completadas; reinicio y ajustes reales pendientes de validación en una máquina virtual."
