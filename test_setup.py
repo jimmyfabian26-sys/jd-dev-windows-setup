@@ -80,10 +80,11 @@ class SetupTests(unittest.TestCase):
         self.app.cancel_countdown()
         del self.app.schedule_restart
         self.app.schedule_restart()
+        self.assertEqual(self.app.restart_remaining, 10)
 
     def test_reinicio_automatico_no_forzado(self):
         self.setup_restart()
-        for _ in range(30):
+        for _ in range(10):
             self.app.restart_tick()
         self.app.run_command.assert_called_once_with(["shutdown.exe", "/r", "/t", "0"], shell=False)
         self.assertFalse(self.app.restart_pending)

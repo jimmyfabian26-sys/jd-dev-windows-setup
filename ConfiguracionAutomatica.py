@@ -885,11 +885,11 @@ class JDDevWindowsSetup:
     def schedule_restart(self):
         """El reinicio es cancelable en la propia interfaz y no fuerza el cierre."""
         self.restart_pending = True
-        self.restart_remaining = 30
+        self.restart_remaining = 10
         self.countdown_pause_btn.config(state='disabled')
         self.countdown_cancel_btn.config(text="Cancelar reinicio", state='normal')
-        self.safe_log("Configuración finalizada. Reinicio automático en 30 segundos; guarda tu trabajo.")
-        self.countdown_label.config(text="Reinicio automático en 00:30")
+        self.safe_log("Configuración finalizada. Reinicio automático en 10 segundos; guarda tu trabajo.")
+        self.countdown_label.config(text="Reinicio automático en 00:10")
         self.countdown_job = self.root.after(1000, self.restart_tick)
 
     def restart_tick(self):

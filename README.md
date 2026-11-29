@@ -41,7 +41,7 @@ Una interfaz gráfica para automatizar ajustes tras instalar Windows, con cuenta
 
 ## Classic Edition (v0.2.0 en desarrollo)
 
-La interfaz Classic adopta una estética synthwave: paisaje nocturno generado por Canvas, encabezado de texto Unicode en bloques con sombra azul y marca J.D DEV, marcos neón, contador magenta y consola verde y la cuenta regresiva de cinco segundos con pausa, reanudación y cancelación. Al finalizar el contador se aplica directamente la configuración completa, después de verificar el punto de restauración. Si termina sin fallos registrados, el reinicio se programa en 30 segundos y puede cancelarse. Guarda tu trabajo antes de abrir la aplicación. La configuración completa conserva UAC y los parámetros de arranque; las opciones avanzadas conservan sus confirmaciones. La versión publicada v0.1.0 permanece disponible. El flujo de GitHub Actions genera un artefacto EXE de prueba para esta rama.
+La interfaz Classic adopta una estética synthwave: paisaje nocturno generado por Canvas, encabezado de texto Unicode en bloques con sombra azul y marca J.D DEV, marcos neón, contador magenta y consola verde y la cuenta regresiva de cinco segundos con pausa, reanudación y cancelación. Al finalizar el contador se aplica directamente la configuración completa, después de verificar el punto de restauración. Si termina sin fallos registrados, el reinicio se programa en 10 segundos y puede cancelarse. Guarda tu trabajo antes de abrir la aplicación. La configuración completa conserva UAC y los parámetros de arranque; las opciones avanzadas conservan sus confirmaciones. La versión publicada v0.1.0 permanece disponible. El flujo de GitHub Actions genera un artefacto EXE de prueba para esta rama.
 
 ## 🛠️ Tecnologías utilizadas
 
@@ -73,7 +73,7 @@ J.D DEV Windows Setup reúne en una sola aplicación opciones de apariencia y aj
 - Cuenta regresiva de cinco segundos al abrir: se puede pausar, reanudar o cancelar. Al llegar a cero, inicia sin confirmación adicional.
 - El botón de configuración completa también inicia directamente; los ajustes avanzados conservan su confirmación.
 - El proceso se detiene si no se puede crear y verificar el punto de restauración.
-- Reinicio automático tras 30 segundos si no hubo fallos registrados; se puede cancelar y no se fuerza el cierre de aplicaciones.
+- Reinicio automático tras 10 segundos si no hubo fallos registrados; se puede cancelar y no se fuerza el cierre de aplicaciones.
 - La configuración completa no modifica UAC ni los parámetros de arranque.
 
 Algunos cambios reinician Explorer y pueden cerrar sus ventanas. Guarda tu trabajo antes de aplicar ajustes. El punto de restauración depende de Protección del sistema y no equivale a una copia completa de tus archivos. [Restaurar sistema: Microsoft](https://support.microsoft.com/en-us/windows/experience/backup-recovery/system-restore).
