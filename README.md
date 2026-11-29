@@ -6,7 +6,7 @@
 
 **Herramienta de personalización y configuración inicial de Windows 10/11**
 
-Una interfaz gráfica para aplicar ajustes elegidos por el usuario, con confirmaciones y comprobación de puntos de restauración.
+Una interfaz gráfica para automatizar ajustes tras instalar Windows, con cuenta regresiva cancelable y comprobación de puntos de restauración.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Lenguaje](https://img.shields.io/badge/Lenguaje-Python-3776AB?logo=python&logoColor=white)
@@ -41,7 +41,7 @@ Una interfaz gráfica para aplicar ajustes elegidos por el usuario, con confirma
 
 ## Classic Edition (v0.2.0 en desarrollo)
 
-La interfaz Classic adopta una estética synthwave: paisaje nocturno generado por Canvas, encabezado de texto Unicode en bloques con sombra azul y marca J.D DEV, marcos neón, contador magenta y consola verde y la cuenta regresiva de cinco segundos con pausa, reanudación y cancelación. Al finalizar el contador se abre la confirmación; no se modificará Windows sin aceptar. La versión publicada v0.1.0 permanece disponible. El flujo de GitHub Actions genera un artefacto EXE de prueba para esta rama.
+La interfaz Classic adopta una estética synthwave: paisaje nocturno generado por Canvas, encabezado de texto Unicode en bloques con sombra azul y marca J.D DEV, marcos neón, contador magenta y consola verde y la cuenta regresiva de cinco segundos con pausa, reanudación y cancelación. Al finalizar el contador se aplica directamente la configuración completa, después de verificar el punto de restauración. Si termina sin fallos registrados, el reinicio se programa en 30 segundos y puede cancelarse. Guarda tu trabajo antes de abrir la aplicación. La configuración completa conserva UAC y los parámetros de arranque; las opciones avanzadas conservan sus confirmaciones. La versión publicada v0.1.0 permanece disponible. El flujo de GitHub Actions genera un artefacto EXE de prueba para esta rama.
 
 ## 🛠️ Tecnologías utilizadas
 
@@ -62,7 +62,7 @@ El programa no formatea, no reinstala Windows y no sustituye la instalación de 
 
 ## 🎯 Objetivo
 
-J.D DEV Windows Setup reúne en una sola aplicación opciones de apariencia y ajustes habituales tras la instalación de Windows. No formatea equipos, no instala controladores y **no ejecuta cambios automáticamente al abrirse**.
+J.D DEV Windows Setup reúne en una sola aplicación opciones de apariencia y ajustes habituales tras la instalación de Windows. No formatea equipos, no instala controladores y ejecuta la configuración completa al terminar una cuenta regresiva cancelable.
 
 ## ✨ Funcionalidades principales
 
@@ -70,10 +70,11 @@ J.D DEV Windows Setup reúne en una sola aplicación opciones de apariencia y aj
 - Ajustes de rendimiento y opciones de telemetría mediante Registro y servicios.
 - Registro de operaciones, información del equipo y progreso.
 - Punto de restauración previo a la ejecución de ajustes.
-- Cuenta regresiva al abrir la aplicación: se puede pausar, reanudar o cancelar. Al terminar, se solicita confirmación.
-- Confirmación previa para la configuración completa y para opciones individuales.
-- El proceso se detiene si no se puede crear el punto de restauración.
-- El programa no reinicia Windows automáticamente; el usuario decide cuándo hacerlo desde Windows.
+- Cuenta regresiva de cinco segundos al abrir: se puede pausar, reanudar o cancelar. Al llegar a cero, inicia sin confirmación adicional.
+- El botón de configuración completa también inicia directamente; los ajustes avanzados conservan su confirmación.
+- El proceso se detiene si no se puede crear y verificar el punto de restauración.
+- Reinicio automático tras 30 segundos si no hubo fallos registrados; se puede cancelar y no se fuerza el cierre de aplicaciones.
+- La configuración completa no modifica UAC ni los parámetros de arranque.
 
 Algunos cambios reinician Explorer y pueden cerrar sus ventanas. Guarda tu trabajo antes de aplicar ajustes. El punto de restauración depende de Protección del sistema y no equivale a una copia completa de tus archivos. [Restaurar sistema: Microsoft](https://support.microsoft.com/en-us/windows/experience/backup-recovery/system-restore).
 
@@ -122,7 +123,7 @@ test_setup.py              Pruebas con acciones del sistema simuladas
 python -m unittest discover -p test_setup.py -v
 ```
 
-Las pruebas verifican cancelación, ejecución única, bloqueo si falla la restauración, ausencia de reinicio automático y marca. Simulan las operaciones del sistema: no modifican el Registro, los servicios ni el equipo.
+Las pruebas verifican cancelación, ejecución única, bloqueo si falla la restauración, reinicio automático cancelable, bloqueo del reinicio si hay fallos y marca. Simulan las operaciones del sistema: no modifican el Registro, los servicios ni el equipo.
 
 ## ⚠️ Estado del proyecto y próximas mejoras
 

@@ -31,20 +31,21 @@ class SetupTests(unittest.TestCase):
         self.app.desactivar_telemetria = Mock()
         self.app.config_apariencia = Mock()
         self.app.restart_explorer_with_delay = Mock()
+        self.app.restart_pending = False
+        self.app.schedule_restart = Mock()
+        self.app.run_command = Mock(return_value=True)
 
-    def test_cancelar_no_ejecuta_nada(self):
+    def test_inicio_manual_directo(self):
         self.app.config_completa()
-        self.thread.assert_not_called()
-        self.assertFalse(self.app.running)
-
-    def test_confirmar_inicia_solo_una_ejecucion(self):
-        self.dialogs.askyesno.return_value = True
-        self.app.config_completa()
+        self.thread.assert_called_once()
+        self.dialogs.askyesno.assert_not_called()
         self.assertTrue(self.app.running)
-        self.thread.assert_called_once()
+
+    def test_inicio_unico(self):
+        self.app.config_completa()
         self.app.config_completa()
         self.thread.assert_called_once()
-        self.assertEqual(self.dialogs.askyesno.call_count, 1)
+        self.dialogs.askyesno.assert_not_called()
 
     def test_backup_fallido_detiene_cambios(self):
         self.app.crear_restauracion.return_value = False
@@ -55,16 +56,44 @@ class SetupTests(unittest.TestCase):
         self.app.restart_explorer_with_delay.assert_not_called()
         self.callbacks[-1]()
         self.dialogs.showwarning.assert_called_once()
+        self.app.schedule_restart.assert_not_called()
 
-    def test_finalizacion_no_reinicia_windows(self):
+    def test_finalizacion_programa_reinicio(self):
         self.app.config_completa_thread()
-        self.app.config_rendimiento.assert_called_once_with(silent=True)
+        self.app.config_rendimiento.assert_called_once_with(silent=True, include_legacy=False)
         self.app.config_apariencia.assert_called_once_with(silent=True)
-        self.app.restart_explorer_with_delay.assert_called_once_with(3)
+        self.app.restart_explorer_with_delay.assert_not_called()
         self.callbacks[-1]()
         self.assertFalse(self.app.running)
-        self.dialogs.showinfo.assert_called_once()
-        self.assertNotIn('shutdown', SOURCE.lower())
+        self.app.schedule_restart.assert_called_once()
+        self.dialogs.showinfo.assert_not_called()
+
+    def test_fallos_impiden_reinicio(self):
+        self.app.config_apariencia.side_effect = lambda **kw: self.app.record_failure('registro')
+        self.app.config_completa_thread()
+        self.callbacks[-1]()
+        self.app.schedule_restart.assert_not_called()
+        self.dialogs.showwarning.assert_called_once()
+
+    def setup_restart(self):
+        self.setup_countdown()
+        self.app.cancel_countdown()
+        del self.app.schedule_restart
+        self.app.schedule_restart()
+
+    def test_reinicio_automatico_no_forzado(self):
+        self.setup_restart()
+        for _ in range(30):
+            self.app.restart_tick()
+        self.app.run_command.assert_called_once_with(["shutdown.exe", "/r", "/t", "0"], shell=False)
+        self.assertFalse(self.app.restart_pending)
+
+    def test_cancelar_reinicio(self):
+        self.setup_restart()
+        self.app.cancel_countdown()
+        self.app.restart_tick()
+        self.app.run_command.assert_not_called()
+        self.assertFalse(self.app.restart_pending)
 
     def test_ajuste_individual_requiere_confirmacion_y_backup(self):
         action = Mock()
@@ -120,19 +149,20 @@ class SetupTests(unittest.TestCase):
         self.thread.assert_not_called()
         self.dialogs.askyesno.assert_not_called()
 
-    def test_countdown_expiration_requires_confirmation(self):
+    def test_countdown_expiration_starts_directly(self):
         self.setup_countdown()
         for _ in range(5):
             self.app.countdown_tick()
         self.assertEqual(self.app.countdown_state, 'finished')
-        self.dialogs.askyesno.assert_called_once()
-        self.thread.assert_not_called()
+        self.dialogs.askyesno.assert_not_called()
+        self.thread.assert_called_once()
 
     def test_manual_action_cancels_countdown(self):
         self.setup_countdown()
         self.app.config_completa()
         self.assertEqual(self.app.countdown_state, 'cancelled')
-        self.thread.assert_not_called()
+        self.thread.assert_called_once()
+        self.dialogs.askyesno.assert_not_called()
 
     def test_cyberpunk_widgets_present(self):
         for marker in ('neon_frame', 'header_canvas', '#ff518b', '#35ff6b'):

@@ -52,6 +52,9 @@ class JDDevWindowsSetup:
         self.countdown_remaining = 5
         self.countdown_state = "ready"
         self.countdown_job = None
+        self.restart_pending = False
+        self.restart_remaining = 0
+        self.operation_failures = None
 
         # Variables de estado
         self.is_admin = self.check_admin()
@@ -229,12 +232,14 @@ class JDDevWindowsSetup:
         header.bind('<Configure>',center_logo)
 
     def create_countdown_panel(self, parent):
-        panel, body = self.neon_frame(parent, '', height=91,
+        panel, body = self.neon_frame(parent, '', height=109,
                                       border='#ff518b', fill='#39142e')
         panel.pack(fill=tk.X, padx=15, pady=(5, 4))
         self.countdown_label = tk.Label(body, text="Inicio automático en 00:05",
             bg='#39142e', fg='#6ff0ff', font=('Consolas', 16, 'bold'))
         self.countdown_label.pack(pady=(0, 2))
+        tk.Label(body, text="Guarda tu trabajo · Se reiniciará Windows al terminar",
+                 bg="#39142e", fg="#ffb1cd", font=("Segoe UI", 9)).pack()
         for relx in (0.045, 0.955):
             tk.Label(body, text="╱╱╱", bg='#39142e', fg='#a82a66',
                      font=('Consolas', 23, 'bold')).place(relx=relx, rely=0.5, anchor='center')
@@ -269,9 +274,8 @@ class JDDevWindowsSetup:
             self.countdown_state = "finished"
             self.countdown_pause_btn.config(state='disabled')
             self.countdown_cancel_btn.config(state='disabled')
-            self.countdown_label.config(text="Esperando confirmación")
+            self.countdown_label.config(text="Aplicando configuración…")
             self.config_completa()
-            self.countdown_label.config(text="Modo manual")
         else:
             self.countdown_job = self.root.after(1000, self.countdown_tick)
 
@@ -290,6 +294,9 @@ class JDDevWindowsSetup:
             self.countdown_job = self.root.after(1000, self.countdown_tick)
 
     def cancel_countdown(self):
+        if getattr(self, "restart_pending", False):
+            self.cancel_restart()
+            return
         if getattr(self, 'countdown_state', None) not in ("ready", "running", "paused"):
             return
         if self.countdown_job is not None:
@@ -502,22 +509,23 @@ class JDDevWindowsSetup:
             logging.error(f"Error detectando disco: {e}")
             return "UNKNOWN"
 
+    def record_failure(self, detail):
+        if getattr(self, 'operation_failures', None) is not None:
+            self.operation_failures.append(str(detail))
+
     def run_command(self, command, shell=True, check=True):
-        """Ejecutar comando con manejo de errores"""
+        """Devuelve False ante cualquier código de salida no cero."""
         try:
-            result = subprocess.run(
-                command,
-                shell=shell,
-                capture_output=True,
-                text=True,
-                encoding='utf-8',
-                errors='ignore'
-            )
-            if check and result.returncode != 0:
-                self.log(f"Error en comando: {command}", "error")
+            result = subprocess.run(command, shell=shell, capture_output=True,
+                                    text=True, encoding='utf-8', errors='replace')
+            if result.returncode != 0:
+                detail = f"Comando {command}: código {result.returncode}"
+                self.record_failure(detail)
+                self.log(detail, "error" if check else "warning")
                 return False
             return True
         except Exception as e:
+            self.record_failure(command)
             self.log(f"Excepción ejecutando comando: {e}", "error")
             return False
 
@@ -553,9 +561,11 @@ class JDDevWindowsSetup:
             return True
 
         except PermissionError:
+            self.record_failure(description or value_name)
             self.log(f"[ERROR] Permisos insuficientes: {description}", "error")
             return False
         except Exception as e:
+            self.record_failure(description or value_name)
             self.log(f"[ERROR] {description}: {e}", "error")
             return False
 
@@ -576,14 +586,16 @@ class JDDevWindowsSetup:
             return True
         self.log("Creando punto de restauración...")
 
-        fecha = datetime.now().strftime("%Y%m%d")
+        fecha = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         descripcion = f"JD_DEV_Backup_{fecha}"
 
         try:
             cmd = f'''
             $description = "{descripcion}"
-            Checkpoint-Computer -Description $description -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
-            Write-Output "OK"
+            Checkpoint-Computer -Description $description -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningAction Stop
+            $point = Get-ComputerRestorePoint -ErrorAction Stop | Where-Object {{ $_.Description -eq $description }}
+            if (-not $point) {{ throw "No se pudo verificar el punto de restauración" }}
+            Write-Output "JD_RESTORE_OK"
             '''
 
             result = subprocess.run(
@@ -591,8 +603,8 @@ class JDDevWindowsSetup:
                 capture_output=True, text=True
             )
 
-            if result.returncode == 0:
-                self.log("[OK] Punto de restauración creado")
+            if result.returncode == 0 and "JD_RESTORE_OK" in result.stdout:
+                self.log("[OK] Punto de restauración creado y verificado")
                 self.backup_created = True
                 return True
             else:
@@ -711,7 +723,7 @@ class JDDevWindowsSetup:
             self.progress_var.set(0)
         return True
 
-    def config_rendimiento(self, silent=False):
+    def config_rendimiento(self, silent=False, include_legacy=True):
         """Configurar rendimiento del sistema"""
         if not silent:
             self.log("Iniciando optimización de rendimiento...")
@@ -727,39 +739,44 @@ class JDDevWindowsSetup:
         if not silent:
             self.progress_var.set(20)
 
-        # 2. BCDEDIT
-        self.log("[2/5] Optimizando arranque...")
-        bcd_commands = [
-            f"bcdedit /set {{current}} numproc {threads}",
-            "bcdedit /set {current} bootux disabled",
-            "bcdedit /set {current} quietboot on",
-            "bcdedit /timeout 10"
-        ]
+        if include_legacy:
+            # 2. BCDEDIT
+            self.log("[2/5] Optimizando arranque...")
+            bcd_commands = [
+                f"bcdedit /set {{current}} numproc {threads}",
+                "bcdedit /set {current} bootux disabled",
+                "bcdedit /set {current} quietboot on",
+                "bcdedit /timeout 10"
+            ]
 
-        for cmd in bcd_commands:
-            self.run_command(cmd, check=False)
+            for cmd in bcd_commands:
+                self.run_command(cmd, check=False)
 
-        if not silent:
-            self.progress_var.set(40)
+            if not silent:
+                self.progress_var.set(40)
 
-        # 3. Desactivar UAC
-        self.log("[3/5] Desactivando UAC...")
-        self.log("ADVERTENCIA: UAC desactivado", "warning")
+            # 3. Desactivar UAC
+            self.log("[3/5] Desactivando UAC...")
+            self.log("ADVERTENCIA: UAC desactivado", "warning")
 
-        uac_keys = [
-            ("HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
-             "EnableLUA", "REG_DWORD", 0, "UAC principal"),
-            ("HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
-             "ConsentPromptBehaviorAdmin", "REG_DWORD", 0, "Comportamiento UAC"),
-            ("HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
-             "PromptOnSecureDesktop", "REG_DWORD", 0, "Escritorio seguro UAC"),
-        ]
+            uac_keys = [
+                ("HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                 "EnableLUA", "REG_DWORD", 0, "UAC principal"),
+                ("HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                 "ConsentPromptBehaviorAdmin", "REG_DWORD", 0, "Comportamiento UAC"),
+                ("HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                 "PromptOnSecureDesktop", "REG_DWORD", 0, "Escritorio seguro UAC"),
+            ]
 
-        for key, val, typ, data, desc in uac_keys:
-            self.set_registry(key, val, typ, data, desc)
+            for key, val, typ, data, desc in uac_keys:
+                self.set_registry(key, val, typ, data, desc)
 
-        if not silent:
-            self.progress_var.set(60)
+            if not silent:
+                self.progress_var.set(60)
+        else:
+            self.log("[INFO] Se conservan UAC y la configuración de arranque.")
+            if not silent:
+                self.progress_var.set(60)
 
         # 4. Efectos visuales
         self.log("[4/5] Configurando efectos visuales...")
@@ -818,60 +835,94 @@ class JDDevWindowsSetup:
         self.log("[OK] Telemetría desactivada")
 
     def config_completa(self):
-        """La configuración completa solo empieza tras una elección explícita."""
+        """Inicio directo desde el botón o desde la cuenta regresiva."""
+        if self.running or getattr(self, 'restart_pending', False):
+            return
         self.cancel_countdown()
-        if self.running:
-            messagebox.showinfo("J.D DEV", "Ya hay una configuración en curso.")
-            return
-        if not messagebox.askyesno(
-            "J.D DEV · Aplicar configuración",
-            "Se modificarán apariencia, Registro, opciones de rendimiento y servicios de telemetría. "
-            "La optimización actual incluye cambios de arranque y desactivación de UAC (reduce la seguridad). "
-            "También se reiniciará Explorer. Guarda tu trabajo antes de continuar.\n\n"
-            "Se intentará crear un punto de restauración; si falla, se detendrá el proceso.\n\n"
-            "¿Quieres aplicar la configuración completa?",
-            default='no', parent=self.root
-        ):
-            return
         self.running = True
         self.progress_var.set(0)
         self.status_label.config(text="Aplicando configuración…")
+        if hasattr(self, 'countdown_label'):
+            self.countdown_label.config(text="Aplicando configuración…")
         threading.Thread(target=self.config_completa_thread, daemon=True).start()
 
     def config_completa_thread(self):
         completed = False
+        self.operation_failures = []
         try:
             self.safe_log("=== J.D DEV · INICIANDO CONFIGURACIÓN ===")
             if not self.crear_restauracion():
                 self.safe_log("Proceso detenido: activa Protección del sistema y vuelve a intentar.", "error")
                 return
             self.safe_progress(15)
-            self.config_rendimiento(silent=True)
+            self.config_rendimiento(silent=True, include_legacy=False)
             self.safe_progress(40)
             self.desactivar_telemetria()
             self.safe_progress(65)
             self.config_apariencia(silent=True)
-            self.safe_progress(85)
-            self.restart_explorer_with_delay(3)
+            self.safe_progress(90)
+            if self.operation_failures:
+                self.safe_log(f"Se registraron {len(self.operation_failures)} fallos. No se reiniciará automáticamente.", "error")
+                return
             self.safe_progress(100)
             self.safe_log("=== J.D DEV · CONFIGURACIÓN FINALIZADA ===")
-            self.safe_log("Revisa el registro. Reinicia Windows manualmente cuando te convenga.")
             completed = True
         except Exception as e:
             self.safe_log(f"Error durante la configuración: {e}", "error")
         finally:
+            self.operation_failures = None
             self.root.after(0, lambda ok=completed: self.configuration_finished(ok))
 
     def configuration_finished(self, completed):
         self.running = False
         if completed:
-            messagebox.showinfo("J.D DEV · Proceso finalizado",
-                                "El proceso ha terminado. Revisa el registro para detectar operaciones fallidas.\n\n"
-                                "Puedes reiniciar Windows manualmente para completar los cambios.", parent=self.root)
+            self.schedule_restart()
         else:
-            messagebox.showwarning("J.D DEV · Proceso detenido", "Revisa el registro antes de volver a intentar.", parent=self.root)
+            if hasattr(self, 'countdown_label'):
+                self.countdown_label.config(text="Proceso detenido · Sin reinicio")
+            messagebox.showwarning("J.D DEV · Proceso detenido", "Revisa el registro antes de volver a intentar. Windows no se reiniciará.", parent=self.root)
+
+    def schedule_restart(self):
+        """El reinicio es cancelable en la propia interfaz y no fuerza el cierre."""
+        self.restart_pending = True
+        self.restart_remaining = 30
+        self.countdown_pause_btn.config(state='disabled')
+        self.countdown_cancel_btn.config(text="Cancelar reinicio", state='normal')
+        self.safe_log("Configuración finalizada. Reinicio automático en 30 segundos; guarda tu trabajo.")
+        self.countdown_label.config(text="Reinicio automático en 00:30")
+        self.countdown_job = self.root.after(1000, self.restart_tick)
+
+    def restart_tick(self):
+        self.countdown_job = None
+        if not self.restart_pending:
+            return
+        self.restart_remaining -= 1
+        self.countdown_label.config(text=f"Reinicio automático en 00:{self.restart_remaining:02d}")
+        if self.restart_remaining > 0:
+            self.countdown_job = self.root.after(1000, self.restart_tick)
+            return
+        self.restart_pending = False
+        self.countdown_cancel_btn.config(state='disabled')
+        self.countdown_label.config(text="Reiniciando Windows…")
+        # /t 0 sin /f: las aplicaciones pueden impedir un cierre con trabajo sin guardar.
+        if not self.run_command(["shutdown.exe", "/r", "/t", "0"], shell=False):
+            self.countdown_label.config(text="No se pudo reiniciar · Reinicia manualmente")
+            self.safe_log("No se pudo solicitar el reinicio de Windows.", "error")
+
+    def cancel_restart(self):
+        if not self.restart_pending:
+            return
+        self.restart_pending = False
+        if self.countdown_job is not None:
+            self.root.after_cancel(self.countdown_job)
+            self.countdown_job = None
+        self.countdown_cancel_btn.config(state='disabled')
+        self.countdown_label.config(text="Reinicio cancelado · Reinicia manualmente")
+        self.safe_log("Reinicio automático cancelado. Reinicia Windows manualmente cuando te convenga.")
 
     def run_and_collapse(self, func):
+        if getattr(self, "restart_pending", False):
+            return
         self.cancel_countdown()
         if self.running:
             messagebox.showinfo("J.D DEV", "Espera a que termine la configuración en curso.")
